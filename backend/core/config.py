@@ -21,6 +21,18 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr | None = Field(
         default=None, validation_alias="TAVILY_API_KEY"
     )
+    langfuse_public_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_PUBLIC_KEY"
+    )
+    langfuse_secret_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_SECRET_KEY"
+    )
+    langfuse_base_url: str | None = Field(
+        default=None, validation_alias="LANGFUSE_BASE_URL"
+    )
+    langfuse_capture_content: bool = Field(
+        default=True, validation_alias="LANGFUSE_CAPTURE_CONTENT"
+    )
 
 @lru_cache
 def get_settings() -> Settings:

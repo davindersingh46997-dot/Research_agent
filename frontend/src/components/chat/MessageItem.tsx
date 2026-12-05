@@ -62,9 +62,17 @@ export function MessageItem({ message }: MessageItemProps) {
             <div className="sources-container">
               <div className="sources-header">
                 <Globe size={13} className="sources-header-icon" />
-                <span>Verified Sources</span>
+                <span>Research sources</span>
                 <span className="sources-count">{message.sources.length}</span>
               </div>
+              {message.confidence_score !== undefined && (
+                <div className="research-confidence">
+                  <strong>
+                    Evidence confidence: {message.confidence_score}/100
+                  </strong>
+                  <span>{message.confidence_note}</span>
+                </div>
+              )}
               <div className="sources-grid">
                 {message.sources.map((src, idx) => {
                   let domain = '';
@@ -80,11 +88,19 @@ export function MessageItem({ message }: MessageItemProps) {
                       target="_blank"
                       rel="noopener noreferrer"
                       className="source-card"
-                      title={src.snippet || src.title}
+                      title={[
+                        src.snippet || src.title,
+                        `Matched searches: ${src.matched_queries.join('; ')}`,
+                      ].join('\n')}
                     >
                       <div className="source-card-main">
                         <span className="source-domain">{domain}</span>
                         <span className="source-title">{src.title || src.url}</span>
+                        <span className="source-quality">
+                          Quality estimate: {src.quality_score}/100
+                          {' · '}
+                          {src.matched_queries.length} searches
+                        </span>
                       </div>
                       <ExternalLink size={12} className="source-external-icon" />
                     </a>

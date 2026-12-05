@@ -60,11 +60,16 @@ export function useChat() {
         },
         controller.signal,
         setActivity,
-        (sources) => {
+        (sources, confidenceScore, confidenceNote) => {
           setMessages((prev) =>
             prev.map((message) =>
               message.id === assistantId
-                ? { ...message, sources }
+                ? {
+                    ...message,
+                    sources,
+                    confidence_score: confidenceScore,
+                    confidence_note: confidenceNote,
+                  }
                 : message,
             ),
           );
@@ -79,6 +84,9 @@ export function useChat() {
                 content: data.response,
                 model: data.model,
                 sources: data.sources || message.sources,
+                confidence_score:
+                  data.confidence_score ?? message.confidence_score,
+                confidence_note: data.confidence_note ?? message.confidence_note,
               }
             : message,
         ),

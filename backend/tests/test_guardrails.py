@@ -1,10 +1,12 @@
 import json
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.runnables.config import var_child_runnable_config
 from nemoguardrails import RailsConfig
 from nemoguardrails.rails.llm.options import RailStatus, RailType
 
@@ -37,6 +39,32 @@ class ResearchScopeGuardrailTests(unittest.IsolatedAsyncioTestCase):
             [{"role": "user", "content": message}],
             rail_types=[RailType.INPUT],
         )
+
+    async def test_request_callbacks_reach_input_guardrail_model(self):
+        message = "Summarize recent research about quantum computing."
+        callback = object()
+        observed_configs = []
+
+        class CallbackAwareRails:
+            async def check_async(self, messages, rail_types=None):
+                _ = messages, rail_types
+                observed_configs.append(var_child_runnable_config.get())
+                return SimpleNamespace(
+                    status=RailStatus.PASSED,
+                    content=message,
+                )
+
+        with patch(
+            "backend.guardrails.research_scope._get_guardrails",
+            return_value=CallbackAwareRails(),
+        ), patch(
+            "backend.guardrails.research_scope.current_observation",
+            side_effect=lambda *args, **kwargs: nullcontext(None),
+        ):
+            result = await is_research_question(message, callbacks=[callback])
+
+        self.assertTrue(result)
+        self.assertEqual(observed_configs[0]["callbacks"], [callback])
 
     async def test_blocked_or_modified_questions_are_rejected(self):
         message = "What should I do about my relationship?"

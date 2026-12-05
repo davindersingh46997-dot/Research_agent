@@ -205,8 +205,12 @@ class BackendChatTests(unittest.TestCase):
                                 "title": "Example",
                                 "url": "https://example.com",
                                 "snippet": "A snippet",
+                                "quality_score": 65,
+                                "matched_queries": ["quantum computing"],
                             }
-                        ]
+                        ],
+                        confidence_score=61,
+                        confidence_note="Heuristic only.",
                     ),
                     "Answer.",
                 ]
@@ -222,11 +226,15 @@ class BackendChatTests(unittest.TestCase):
             events[1],
             {
                 "type": "sources",
+                "confidence_score": 61,
+                "confidence_note": "Heuristic only.",
                 "sources": [
                     {
                         "title": "Example",
                         "url": "https://example.com",
                         "snippet": "A snippet",
+                        "quality_score": 65,
+                        "matched_queries": ["quantum computing"],
                     }
                 ],
             },
@@ -442,6 +450,17 @@ class BackendChatTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn("access-control-allow-origin", response.headers)
+
+    def test_application_lifespan_initializes_and_shuts_down_langfuse(self):
+        with patch("backend.main.initialize_langfuse") as initialize, patch(
+            "backend.main.shutdown_langfuse"
+        ) as shutdown:
+            with TestClient(app) as client:
+                response = client.get("/api/chat/health")
+
+        self.assertEqual(response.status_code, 200)
+        initialize.assert_called_once_with()
+        shutdown.assert_called_once_with()
 
 
 if __name__ == "__main__":

@@ -1,12 +1,25 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.chat import router as chat_router
+from backend.core.observability import initialize_langfuse, shutdown_langfuse
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    initialize_langfuse()
+    try:
+        yield
+    finally:
+        shutdown_langfuse()
 
 app = FastAPI(
     title="Research Agent API",
     description="Backend API for autonomous evidence-grounded research powered by OpenRouter and LangGraph.",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Enable CORS for local dev and cross-origin client apps

@@ -3,6 +3,12 @@ import json
 from langchain_tavily import TavilySearch
 
 from backend.core.config import get_settings
+from backend.core.observability import (
+    current_observation,
+    current_run_metrics,
+    sanitize_error,
+    update_observation,
+)
 
 
 class SearchError(RuntimeError):
@@ -14,34 +20,72 @@ class SearchSafetyError(SearchError):
 
 
 def search_with_tavily(query: str, model: TavilySearch | None = None) -> str:
-    if model is None:
-        settings = get_settings()
-        api_key = (
-            settings.tavily_api_key.get_secret_value()
-            if settings.tavily_api_key is not None
-            else ""
-        )
-        if not api_key.strip():
-            raise SearchError("TAVILY_API_KEY is not configured.")
+    metrics = current_run_metrics()
+    parameters = {
+        "max_results": 5,
+        "topic": "general",
+        "include_answer": False,
+        "include_raw_content": False,
+        "include_images": False,
+        "search_depth": "basic",
+    }
+    with current_observation(
+        "tavily.search_request",
+        as_type="tool",
+        input={"query": query, "parameters": parameters},
+        metadata={"provider": "Tavily", "request_type": "web_search"},
+    ) as observation:
+        try:
+            if model is None:
+                settings = get_settings()
+                api_key = (
+                    settings.tavily_api_key.get_secret_value()
+                    if settings.tavily_api_key is not None
+                    else ""
+                )
+                if not api_key.strip():
+                    raise SearchError("TAVILY_API_KEY is not configured.")
 
-        model = TavilySearch(
-            tavily_api_key=api_key,
-            max_results=5,
-            topic="general",
-            include_answer=False,
-            include_raw_content=False,
-            include_images=False,
-            search_depth="basic",
-        )
+                model = TavilySearch(
+                    tavily_api_key=api_key,
+                    **parameters,
+                )
 
-    result = model.invoke({"query": query})
-    if isinstance(result, str):
-        return result
-    if not isinstance(result, dict):
-        raise SearchError("Tavily returned an unsupported search result.")
-    if "error" in result:
-        raise SearchError("Tavily could not complete the search.")
+            if metrics is not None:
+                metrics.web_search_started()
+            result = model.invoke({"query": query})
+            if isinstance(result, str):
+                response = result
+            elif not isinstance(result, dict):
+                raise SearchError("Tavily returned an unsupported search result.")
+            elif "error" in result:
+                raise SearchError("Tavily could not complete the search.")
+            else:
+                response = _serialize_clean_results(result)
 
+            result_count = _get_result_count(response)
+            if metrics is not None:
+                metrics.web_search_completed(result_count)
+            if observation is not None:
+                update_observation(
+                    observation,
+                    output=_parse_result(response),
+                    metadata={"result_count": result_count},
+                )
+            return response
+        except Exception as exc:
+            if metrics is not None:
+                metrics.web_search_failed()
+            if observation is not None:
+                update_observation(
+                    observation,
+                    level="ERROR",
+                    status_message=sanitize_error(exc),
+                )
+            raise
+
+
+def _serialize_clean_results(result: dict) -> str:
     # Strip raw_content to avoid context window bloating and truncate oversized snippets
     if "results" in result and isinstance(result["results"], list):
         cleaned_results = []
@@ -57,3 +101,16 @@ def search_with_tavily(query: str, model: TavilySearch | None = None) -> str:
         result["results"] = cleaned_results
 
     return json.dumps(result, ensure_ascii=False)
+
+
+def _parse_result(response: str):
+    try:
+        return json.loads(response)
+    except json.JSONDecodeError:
+        return response
+
+
+def _get_result_count(response: str) -> int:
+    parsed = _parse_result(response)
+    results = parsed.get("results") if isinstance(parsed, dict) else None
+    return len(results) if isinstance(results, list) else 0

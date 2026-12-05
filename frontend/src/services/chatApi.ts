@@ -40,8 +40,22 @@ function parseStreamEvent(frame: string): ChatStreamEvent | null {
   ) {
     return { type: 'activity', activity: event.activity };
   }
-  if (event.type === 'sources' && Array.isArray(event.sources)) {
-    return { type: 'sources', sources: event.sources as SourceItem[] };
+  if (
+    event.type === 'sources' &&
+    Array.isArray(event.sources) &&
+    event.sources.every(isSourceItem) &&
+    typeof event.confidence_score === 'number' &&
+    Number.isInteger(event.confidence_score) &&
+    event.confidence_score >= 0 &&
+    event.confidence_score <= 100 &&
+    typeof event.confidence_note === 'string'
+  ) {
+    return {
+      type: 'sources',
+      sources: event.sources,
+      confidence_score: event.confidence_score,
+      confidence_note: event.confidence_note,
+    };
   }
   if (
     event.type === 'done' &&
@@ -57,13 +71,33 @@ function parseStreamEvent(frame: string): ChatStreamEvent | null {
   throw new Error('Chat service returned an invalid stream event.');
 }
 
+function isSourceItem(value: unknown): value is SourceItem {
+  if (typeof value !== 'object' || value === null) return false;
+  const source = value as Record<string, unknown>;
+  return (
+    typeof source.title === 'string' &&
+    typeof source.url === 'string' &&
+    (source.snippet === undefined || typeof source.snippet === 'string') &&
+    typeof source.quality_score === 'number' &&
+    Number.isInteger(source.quality_score) &&
+    source.quality_score >= 0 &&
+    source.quality_score <= 100 &&
+    Array.isArray(source.matched_queries) &&
+    source.matched_queries.every((query) => typeof query === 'string')
+  );
+}
+
 export async function streamChatMessage(
   message: string,
   sessionId?: string,
   onChunk?: (content: string) => void,
   signal?: AbortSignal,
   onActivity?: (activity: ChatActivity) => void,
-  onSources?: (sources: SourceItem[]) => void,
+  onSources?: (
+    sources: SourceItem[],
+    confidenceScore: number,
+    confidenceNote: string,
+  ) => void,
 ): Promise<ChatResponse> {
   const payload: ChatRequest = {
     message: message.trim(),
@@ -95,6 +129,8 @@ export async function streamChatMessage(
   let buffer = '';
   let responseText = '';
   let collectedSources: SourceItem[] = [];
+  let confidenceScore: number | undefined;
+  let confidenceNote: string | undefined;
   let completion: ChatResponse | null = null;
 
   const consumeFrame = (frame: string) => {
@@ -113,8 +149,16 @@ export async function streamChatMessage(
       }
       onActivity?.(event.activity);
     } else if (event.type === 'sources') {
-      collectedSources = [...collectedSources, ...event.sources];
-      onSources?.(collectedSources);
+      const byUrl = new Map(
+        [...collectedSources, ...event.sources].map((source) => [
+          source.url,
+          source,
+        ]),
+      );
+      collectedSources = Array.from(byUrl.values());
+      confidenceScore = event.confidence_score;
+      confidenceNote = event.confidence_note;
+      onSources?.(collectedSources, confidenceScore, confidenceNote);
     } else if (event.type === 'error') {
       throw new Error(event.detail);
     } else {
@@ -126,6 +170,8 @@ export async function streamChatMessage(
         session_id: event.session_id,
         model: event.model,
         sources: collectedSources.length > 0 ? collectedSources : undefined,
+        confidence_score: confidenceScore,
+        confidence_note: confidenceNote,
       };
     }
   };

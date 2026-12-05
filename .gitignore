@@ -9,6 +9,10 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
+# Generated reports and assets
+*.pdf
+*.docx
+assets/
 
 # Virtual environments
 venv/

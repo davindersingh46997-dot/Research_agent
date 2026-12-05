@@ -747,6 +747,24 @@ button {
   font-weight: 700;
 }
 
+.research-confidence {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 10px;
+  color: var(--ink-secondary);
+  font-size: 11px;
+}
+
+.research-confidence strong {
+  color: var(--teal-800);
+}
+
+.source-quality {
+  color: var(--muted);
+  font-size: 9px;
+}
+
 .sources-grid {
   display: flex;
   flex-wrap: wrap;

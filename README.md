@@ -1,6 +1,6 @@
 # Research Agent Chat Application
 
-An AI chat application featuring a FastAPI backend connected to an OpenRouter chat model and a React + TypeScript frontend. NeMo Guardrails limits chat requests to research and current-affairs topics, while the LangGraph agent creates a short internal outline for complex requests and uses Tavily web search when current or externally sourced information is needed. The UI shows high-level activity states, not the agent's private reasoning or outline.
+An AI chat application featuring a FastAPI backend connected to an OpenRouter chat model and a React + TypeScript frontend. NeMo Guardrails limits chat requests to research and current-affairs topics, while the LangGraph agent creates a short internal outline for complex requests and uses Tavily web search when current or externally sourced information is needed. Langfuse records request traces, graph/model/tool observations, and execution metrics. The UI shows high-level activity states, not the agent's private reasoning or outline.
 
 ---
 
@@ -43,25 +43,46 @@ Research_agent/
 
 ### 1. Environment Configuration
 
+The backend requires Python 3.11 or newer for the current Langfuse Python SDK.
+
 In the project root, configure the OpenRouter credentials and model:
 
 ```env
 OPENROUTER_API_KEY=your_openrouter_api_key
 OPENROUTER_MODEL=your_openrouter_model_id
 TAVILY_API_KEY=your_tavily_api_key
+LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
+LANGFUSE_SECRET_KEY=your_langfuse_secret_key
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
+LANGFUSE_CAPTURE_CONTENT=true
 ```
+
+For EU, US, Japan, or self-hosted Langfuse, set `LANGFUSE_BASE_URL` to the URL for your project. Tracing is disabled unless both Langfuse keys are configured. `LANGFUSE_CAPTURE_CONTENT` defaults to `true` so user messages and model responses are available in traces; this also records other observation inputs and outputs, including search content. Set it to `false` to redact observation inputs, outputs, and error messages while retaining metadata, timings, counts, token usage, failure types, and statuses. Never put credentials into prompts or metadata.
 
 ### 2. Install Backend Dependencies and Start the API
 
 ```bash
-.\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-.\venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000 --reload
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000 --reload
 ```
 
 The backend API will be running at `http://127.0.0.1:8000`.
 
 - Chat endpoint: `POST /api/chat`
 - Health check: `GET /api/chat/health`
+
+### Langfuse Traces
+
+Each chat endpoint request with a valid body creates a `research-agent.request` trace. Its request-validation and graph-execution spans contain LangChain/LangGraph callback observations, including node runs and model generations. Tavily search request invocations and NeMo guardrail checks are separately observable. Request metadata keeps distinct counters for incoming user requests, LLM invocations/responses, tool invocations, Tavily searches/results, external network-request attempts, tokens, latency, and failures. Provider-internal HTTP retries are reflected in latency and errors but may not be individually exposed by the provider SDK. LangChain reports token usage and model cost when the provider returns usage/pricing data; otherwise cost and unavailable usage are left unset.
+
+Open the Langfuse project **Traces** view and filter by the `research-agent` tag or session ID. Aggregated counters are stored on each request trace for use in Langfuse analytics. The FastAPI lifespan flushes and shuts down the shared client.
+
+### Multi-hop web research
+
+When the agent searches, it screens the first result set for prompt-injection content, asks the model for up to two targeted follow-up queries, and searches those independently before synthesis. Unsafe result sets are rejected before they are used for follow-up planning or answer generation. Results are deduplicated by URL and the answer is instructed to compare sources, cite them, and call out disagreements.
+
+The UI shows source-quality and overall evidence-confidence scores. These are heuristics based on URL/domain signals, result details, distinct domains, and query coverage; they do not prove a page is genuine or that a claim is true. Treat the scores as triage signals and inspect cited sources for high-impact decisions.
 
 ### 3. Start the Frontend
 
