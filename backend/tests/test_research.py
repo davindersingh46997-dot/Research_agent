@@ -5,6 +5,7 @@ from backend.services.research import (
     build_research_report,
     follow_up_evidence,
     parse_follow_up_queries,
+    parse_research_questions,
 )
 
 
@@ -84,6 +85,30 @@ class ResearchServiceTests(unittest.TestCase):
             parse_follow_up_queries(
                 SimpleNamespace(content="search query: official research"),
                 "original question",
+            )
+
+    def test_complex_query_parser_requires_distinct_research_questions(self):
+        response = SimpleNamespace(
+            content=(
+                '["Compare evidence for option A", "Find limitations of option A", '
+                '"Compare evidence for option A"]'
+            )
+        )
+
+        questions = parse_research_questions(
+            response, "Compare options A and B and recommend one."
+        )
+
+        self.assertEqual(
+            questions,
+            ["Compare evidence for option A", "Find limitations of option A"],
+        )
+
+    def test_complex_query_parser_rejects_too_few_questions(self):
+        with self.assertRaisesRegex(ValueError, "two to five"):
+            parse_research_questions(
+                SimpleNamespace(content='["One research question"]'),
+                "A complex question",
             )
 
 

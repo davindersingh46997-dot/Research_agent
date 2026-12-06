@@ -1,6 +1,12 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { streamChatMessage } from '../services/chatApi';
-import type { ChatActivity, ChatMessage } from '../types/chat';
+import {
+  deleteRAGDocument,
+  listRAGDocuments,
+  queryRAGDocuments,
+  uploadRAGDocuments,
+} from '../services/ragApi';
+import type { ChatActivity, ChatMessage, RAGDocument } from '../types/chat';
 
 function createId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -12,13 +18,45 @@ export function useChat() {
   const [loading, setLoading] = useState(false);
   const [activity, setActivity] = useState<ChatActivity | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [documents, setDocuments] = useState<RAGDocument[]>([]);
+  const [documentsLoaded, setDocumentsLoaded] = useState(false);
+  const [documentsUploading, setDocumentsUploading] = useState(false);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
   const requestController = useRef<AbortController | null>(null);
 
   useEffect(() => () => requestController.current?.abort(), []);
 
+  useEffect(() => {
+    let active = true;
+    void listRAGDocuments()
+      .then((loadedDocuments) => {
+        if (active) setDocuments(loadedDocuments);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setDocumentsError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load indexed documents.',
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setDocumentsLoaded(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const sendMessage = useCallback(async (content: string) => {
     const text = content.trim();
     if (!text || requestController.current) return;
+    if (!documentsLoaded) {
+      setError('Loading indexed documents. Please try again in a moment.');
+      return;
+    }
 
     setError(null);
     const controller = new AbortController();
@@ -46,6 +84,27 @@ export function useChat() {
     setActivity('thinking');
 
     try {
+      if (documents.length > 0) {
+        const result = await queryRAGDocuments(
+          text,
+          sessionId,
+          controller.signal,
+        );
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  content: result.answer,
+                  model: 'Document RAG',
+                  document_sources: result.sources,
+                }
+              : message,
+          ),
+        );
+        return;
+      }
+
       const data = await streamChatMessage(
         text,
         sessionId,
@@ -118,7 +177,7 @@ export function useChat() {
         setActivity(null);
       }
     }
-  }, [sessionId]);
+  }, [documents.length, documentsLoaded, sessionId]);
 
   const clearChat = useCallback(() => {
     requestController.current?.abort();
@@ -138,15 +197,62 @@ export function useChat() {
     setError(null);
   }, []);
 
+  const uploadDocuments = useCallback(async (files: File[]) => {
+    if (files.length === 0 || documentsUploading) return;
+    setDocumentsError(null);
+    setDocumentsUploading(true);
+    try {
+      const uploadedDocuments = await uploadRAGDocuments(files);
+      setDocuments((currentDocuments) => [
+        ...uploadedDocuments,
+        ...currentDocuments.filter(
+          (existing) =>
+            !uploadedDocuments.some((uploaded) => uploaded.id === existing.id),
+        ),
+      ]);
+    } catch (err: unknown) {
+      setDocumentsError(
+        err instanceof Error ? err.message : 'Unable to upload documents.',
+      );
+    } finally {
+      setDocumentsUploading(false);
+    }
+  }, [documentsUploading]);
+
+  const removeDocument = useCallback(async (documentId: string) => {
+    setDocumentsError(null);
+    try {
+      await deleteRAGDocument(documentId);
+      setDocuments((currentDocuments) =>
+        currentDocuments.filter((document) => document.id !== documentId),
+      );
+    } catch (err: unknown) {
+      setDocumentsError(
+        err instanceof Error ? err.message : 'Unable to remove document.',
+      );
+    }
+  }, []);
+
+  const clearDocumentsError = useCallback(() => {
+    setDocumentsError(null);
+  }, []);
+
   return {
     messages,
     sessionId,
     loading,
     activity,
     error,
+    documents,
+    documentsLoaded,
+    documentsUploading,
+    documentsError,
     sendMessage,
+    uploadDocuments,
+    removeDocument,
     stopGeneration,
     clearChat,
     clearError,
+    clearDocumentsError,
   };
 }

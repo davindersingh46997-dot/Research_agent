@@ -4,6 +4,8 @@ from collections.abc import Sequence
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 _MAX_FOLLOW_UP_QUERIES = 2
+_MIN_RESEARCH_QUESTIONS = 2
+_MAX_RESEARCH_QUESTIONS = 5
 _MAX_SOURCES = 12
 _TRUSTED_PUBLISHERS = {
     "apnews.com",
@@ -28,6 +30,23 @@ CONFIDENCE_NOTE = (
 
 
 def parse_follow_up_queries(response: object, original_query: str) -> list[str]:
+    queries = _parse_query_list(response, original_query, "queries")
+    queries = queries[:_MAX_FOLLOW_UP_QUERIES]
+    if not queries:
+        raise ValueError("The research model did not provide a usable follow-up query.")
+    return queries
+
+
+def parse_research_questions(response: object, original_query: str) -> list[str]:
+    questions = _parse_query_list(response, original_query, "questions")
+    if not _MIN_RESEARCH_QUESTIONS <= len(questions) <= _MAX_RESEARCH_QUESTIONS:
+        raise ValueError("The research plan must contain two to five questions.")
+    return questions
+
+
+def _parse_query_list(
+    response: object, original_query: str, field_name: str
+) -> list[str]:
     content = getattr(response, "content", response)
     if not isinstance(content, str):
         raise TypeError("The research model returned non-text search queries.")
@@ -35,32 +54,22 @@ def parse_follow_up_queries(response: object, original_query: str) -> list[str]:
         parsed = json.loads(content)
     except json.JSONDecodeError as exc:
         raise ValueError("The research model returned malformed search queries.") from exc
-
     if isinstance(parsed, dict):
-        parsed = parsed.get("queries")
+        parsed = parsed.get(field_name)
     if not isinstance(parsed, list):
-        raise ValueError("The research model must return a JSON array of queries.")
+        raise ValueError(f"The research model must return a JSON array of {field_name}.")
 
-    normalized_original = _normalize_query(original_query)
+    seen = {_normalize_query(original_query)}
     queries: list[str] = []
-    seen = {normalized_original}
     for candidate in parsed:
         if not isinstance(candidate, str):
             continue
         query = " ".join(candidate.split())
         normalized = _normalize_query(query)
-        if (
-            len(query) < 4
-            or len(query) > 200
-            or normalized in seen
-        ):
+        if len(query) < 4 or len(query) > 200 or normalized in seen:
             continue
         seen.add(normalized)
         queries.append(query)
-        if len(queries) == _MAX_FOLLOW_UP_QUERIES:
-            break
-    if not queries:
-        raise ValueError("The research model did not provide a usable follow-up query.")
     return queries
 
 

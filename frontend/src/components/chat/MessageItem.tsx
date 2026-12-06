@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Bot, Check, Copy, ExternalLink, Globe, User } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Copy,
+  ExternalLink,
+  FileText,
+  Globe,
+  User,
+} from 'lucide-react';
 import type { ChatMessage } from '../../types/chat';
 import { MarkdownContent } from './MarkdownContent';
 
@@ -106,6 +114,39 @@ export function MessageItem({ message }: MessageItemProps) {
                     </a>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {message.document_sources && message.document_sources.length > 0 && (
+            <div className="document-sources-container">
+              <div className="sources-header">
+                <FileText size={13} className="sources-header-icon" />
+                <span>Uploaded document excerpts</span>
+                <span className="sources-count">
+                  {message.document_sources.length}
+                </span>
+              </div>
+              <div className="document-source-list">
+                {message.document_sources.map((source) => (
+                  <article
+                    className="document-source-card"
+                    key={source.source_id}
+                  >
+                    <div className="document-source-heading">
+                      <strong>{source.source_id}</strong>
+                      <span>
+                        {source.filename}
+                        {source.page_number !== null &&
+                          ` · page ${source.page_number}`}
+                      </span>
+                      <span className="document-relevance">
+                        Match {Math.round(source.retrieval_score * 100)}%
+                      </span>
+                    </div>
+                    <p>{source.text}</p>
+                  </article>
+                ))}
               </div>
             </div>
           )}

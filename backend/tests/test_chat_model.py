@@ -71,6 +71,31 @@ class FakeToolCallingModel(FakeModel):
         )
 
 
+class FakePlanningModel(FakeModel):
+    def __init__(self):
+        super().__init__("The completed response.")
+        self.invocations: list[list[BaseMessage]] = []
+        self.research_questions = [
+            "What evidence supports design A?",
+            "What are the limitations of design A?",
+        ]
+
+    def invoke(self, messages: list[BaseMessage]) -> AIMessage:
+        self.messages = messages
+        self.invocations.append(messages)
+        system_prompt = str(messages[0].content)
+        if "Break the user's complex request" in system_prompt:
+            return AIMessage(content=json.dumps(self.research_questions))
+        if "Generate up to two concise follow-up" in system_prompt:
+            search_context = json.loads(str(messages[1].content))
+            return AIMessage(
+                content=json.dumps(
+                    [f"{search_context['question']} official sources"]
+                )
+            )
+        return AIMessage(content=self.content)
+
+
 class ChatModelTests(unittest.TestCase):
     def test_create_chat_model_uses_openrouter_settings(self):
         settings = Settings(
@@ -184,30 +209,92 @@ class ChatModelTests(unittest.TestCase):
         )
 
     def test_stream_chat_with_model_emits_planning_state_without_plan_text(self):
-        class FakePlanningModel(FakeModel):
-            def __init__(self):
-                super().__init__("The completed response.")
-                self.invocations: list[list[BaseMessage]] = []
-
-            def invoke(self, messages: list[BaseMessage]) -> AIMessage:
-                self.invocations.append(messages)
-                if len(messages) == 2:
-                    return AIMessage(content="1. Compare options\n2. Recommend one")
-                return AIMessage(content=self.content)
-
         model = FakePlanningModel()
-        events = asyncio.run(
-            _collect_stream(
+        search_results = (
+            '{"results":[{"title":"Study","url":"https://research.edu/study",'
+            '"content":"Evidence summary"}]}'
+        )
+        with patch(
+            "backend.models.chat_model.search_with_tavily",
+            return_value=search_results,
+        ) as mock_tavily, patch(
+            "backend.models.chat_model.is_search_content_safe",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as mock_verifier:
+            events = asyncio.run(
+                _collect_stream(
+                    "Compare two database designs and recommend the best fit.",
+                    model=model,
+                )
+            )
+
+        self.assertEqual(
+            events[0:2],
+            [ChatActivity("planning"), ChatActivity("searching")],
+        )
+        self.assertIsInstance(events[2], ChatSources)
+        self.assertEqual(events[3], ChatActivity("thinking"))
+        self.assertEqual(events[4], "The completed response.")
+        self.assertEqual(
+            [call.args[0] for call in mock_tavily.call_args_list],
+            [
+                "What evidence supports design A?",
+                "What are the limitations of design A?",
+                "What evidence supports design A? official sources",
+                "What are the limitations of design A? official sources",
+            ],
+        )
+        self.assertEqual(mock_verifier.await_count, 4)
+        assistant_messages = model.invocations[-1]
+        self.assertIn(
+            "What evidence supports design A?",
+            "\n".join(str(message.content) for message in assistant_messages),
+        )
+        self.assertIn(
+            "What are the limitations of design A?",
+            "\n".join(str(message.content) for message in assistant_messages),
+        )
+        self.assertIn(
+            "safety-screened research report",
+            "\n".join(str(message.content) for message in assistant_messages),
+        )
+        self.assertIn(
+            "https://research.edu/study",
+            "\n".join(str(message.content) for message in assistant_messages),
+        )
+
+    def test_chat_with_model_searches_each_complex_research_question(self):
+        model = FakePlanningModel()
+        search_results = (
+            '{"results":[{"title":"Study","url":"https://research.edu/study",'
+            '"content":"Evidence summary"}]}'
+        )
+
+        with patch(
+            "backend.models.chat_model.search_with_tavily",
+            return_value=search_results,
+        ) as mock_tavily, patch(
+            "backend.models.chat_model.is_search_content_safe_sync",
+            return_value=True,
+        ) as mock_verifier:
+            response = chat_with_model(
                 "Compare two database designs and recommend the best fit.",
                 model=model,
             )
-        )
 
+        self.assertEqual(response, "The completed response.")
         self.assertEqual(
-            events, [ChatActivity("planning"), "The completed response."]
+            [call.args[0] for call in mock_tavily.call_args_list],
+            [
+                model.research_questions[0],
+                f"{model.research_questions[0]} official sources",
+                model.research_questions[1],
+                f"{model.research_questions[1]} official sources",
+            ],
         )
-        self.assertEqual(len(model.invocations), 2)
-        self.assertIn("Compare options", model.invocations[-1][1].content)
+        self.assertEqual(mock_tavily.call_count, 4)
+        self.assertEqual(mock_verifier.call_count, 4)
 
     def test_chat_with_model_searches_only_when_model_calls_search_tool(self):
         model = FakeToolCallingModel()

@@ -11,7 +11,8 @@ Research_agent/
 ├── .env                       # API keys and model configuration
 ├── backend/                   # FastAPI backend
 │   ├── api/
-│   │   └── chat.py            # Chat and health API routes
+│   │   ├── chat.py            # Chat and health API routes
+│   │   └── rag.py             # Document ingestion and retrieval API routes
 │   ├── guardrails/            # NeMo Guardrails input-scope policy
 │   ├── core/
 │   │   ├── config.py          # Pydantic settings loaded from the root .env
@@ -19,6 +20,8 @@ Research_agent/
 │   ├── models/
 │   │   ├── __init__.py
 │   │   └── chat_model.py      # OpenRouter model integration
+│   ├── services/
+│   │   └── rag.py             # Document extraction and hybrid retrieval
 │   ├── tests/
 │   │   └── test_chat.py       # Backend unit tests
 │   ├── main.py                # FastAPI server exposing /api/chat & /api/chat/health
@@ -71,6 +74,15 @@ The backend API will be running at `http://127.0.0.1:8000`.
 
 - Chat endpoint: `POST /api/chat`
 - Health check: `GET /api/chat/health`
+- RAG endpoints: `POST /api/rag/documents`, `GET /api/rag/documents`, `DELETE /api/rag/documents/{id}`, and `POST /api/rag/query`
+
+### Local document RAG
+
+Upload one or more PDF, DOCX, Markdown, or UTF-8 text files to `POST /api/rag/documents` as multipart form-data using the `files` field. The API extracts text, splits it into overlapping passages, and saves a local SQLite index under `.cache/rag/`. Uploads are limited to 10 files, 15 MB per file, and 30 MB total. Password-protected PDFs, unreadable files, and unsupported formats are rejected.
+
+Retrieval combines local `BAAI/bge-small-en-v1.5` embeddings with SQLite FTS5 keyword search, merged by reciprocal-rank fusion. The embedding model is downloaded on first use into `.cache/rag/embedding_models` and runs locally thereafter. Query the index with `POST /api/rag/query`, for example `{"query":"What are the report's main findings?","top_k":5}`. The response includes a generated answer and cited source passages with filenames, PDF page numbers when available, and relative retrieval scores. Retrieved passages are sent to the configured OpenRouter model to generate the answer; original files and the index remain local. Documents can be listed and removed through the corresponding document endpoints.
+
+The chat composer also lets users upload multiple PDF, DOCX, Markdown, and text files at once. Once indexed, chat questions search across all indexed files and display cited excerpts; removing the indexed files returns the chat to its normal web-research flow.
 
 ### Langfuse Traces
 
@@ -80,7 +92,7 @@ Open the Langfuse project **Traces** view and filter by the `research-agent` tag
 
 ### Multi-hop web research
 
-When the agent searches, it screens the first result set for prompt-injection content, asks the model for up to two targeted follow-up queries, and searches those independently before synthesis. Unsafe result sets are rejected before they are used for follow-up planning or answer generation. Results are deduplicated by URL and the answer is instructed to compare sources, cite them, and call out disagreements.
+For complex requests, the agent decomposes the prompt into 2-5 standalone research questions and searches each question independently. It screens each first result set for prompt-injection content, then asks the model for one targeted follow-up query per question before synthesis. For simpler requests, it searches the initial query and up to two follow-ups. Unsafe result sets are rejected before follow-up planning or answer generation. Results are deduplicated by URL and the answer is instructed to compare sources, cite them, and call out disagreements.
 
 The UI shows source-quality and overall evidence-confidence scores. These are heuristics based on URL/domain signals, result details, distinct domains, and query coverage; they do not prove a page is genuine or that a claim is true. Treat the scores as triage signals and inspect cited sources for high-impact decisions.
 

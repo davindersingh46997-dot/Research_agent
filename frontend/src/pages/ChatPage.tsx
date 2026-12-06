@@ -14,10 +14,17 @@ export function ChatPage() {
     loading,
     activity,
     error,
+    documents,
+    documentsLoaded,
+    documentsUploading,
+    documentsError,
     sendMessage,
+    uploadDocuments,
+    removeDocument,
     stopGeneration,
     clearChat,
     clearError,
+    clearDocumentsError,
   } = useChat();
 
   const [draft, setDraft] = useState('');
@@ -67,6 +74,13 @@ export function ChatPage() {
           loading={loading}
           onStop={stopGeneration}
           inputRef={inputRef}
+          documents={documents}
+          documentsLoaded={documentsLoaded}
+          documentsUploading={documentsUploading}
+          documentsError={documentsError}
+          onUploadDocuments={uploadDocuments}
+          onRemoveDocument={removeDocument}
+          onClearDocumentsError={clearDocumentsError}
         />
       </main>
     </div>

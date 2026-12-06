@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.chat import router as chat_router
+from backend.api.rag import router as rag_router
 from backend.core.observability import initialize_langfuse, shutdown_langfuse
 
 
@@ -32,3 +33,4 @@ app.add_middleware(
 )
 
 app.include_router(chat_router)
+app.include_router(rag_router)

@@ -6,6 +6,29 @@ export interface SourceItem {
   matched_queries: string[];
 }
 
+export interface RAGDocument {
+  id: string;
+  filename: string;
+  file_type: string;
+  size_bytes: number;
+  chunk_count: number;
+  created_at: string;
+}
+
+export interface RAGSource {
+  source_id: string;
+  document_id: string;
+  filename: string;
+  page_number: number | null;
+  text: string;
+  retrieval_score: number;
+}
+
+export interface RAGQueryResponse {
+  answer: string;
+  sources: RAGSource[];
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -13,6 +36,7 @@ export interface ChatMessage {
   timestamp: Date;
   model?: string;
   sources?: SourceItem[];
+  document_sources?: RAGSource[];
   confidence_score?: number;
   confidence_note?: string;
 }
