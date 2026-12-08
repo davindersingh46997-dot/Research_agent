@@ -17,6 +17,11 @@ from backend.services.search import SearchError, SearchSafetyError
 class BackendChatTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
+        self.database_patch = patch(
+            "backend.api.chat.database_is_configured", return_value=False
+        )
+        self.database_patch.start()
+        self.addCleanup(self.database_patch.stop)
         self.settings = Settings(
             _env_file=None,
             openrouter_api_key=SecretStr("test-key"),
@@ -54,6 +59,7 @@ class BackendChatTests(unittest.TestCase):
                 "model": "provider/free-model",
                 "tokenConfigured": True,
                 "searchConfigured": False,
+                "databaseConfigured": False,
             },
         )
 
@@ -119,6 +125,37 @@ class BackendChatTests(unittest.TestCase):
         completion = self._events(response)[-1]
         self.assertEqual(completion["type"], "done")
         self.assertTrue(completion["session_id"])
+
+    def test_chat_endpoint_persists_completed_exchange(self):
+        with patch(
+            "backend.api.chat.get_settings", return_value=self.settings
+        ), patch(
+            "backend.api.chat.database_is_configured", return_value=True
+        ), patch(
+            "backend.api.chat.get_recent_chat_messages", return_value=[]
+        ) as load_history, patch(
+            "backend.api.chat.save_chat_exchange"
+        ) as save_exchange, patch(
+            "backend.api.chat.create_chat_model", return_value=object()
+        ), patch(
+            "backend.api.chat.is_research_question", return_value=True
+        ), patch(
+            "backend.api.chat.stream_chat_with_model",
+            return_value=self._stream_events(["Persisted answer."]),
+        ):
+            response = self.client.post(
+                "/api/chat",
+                json={"message": "Research question", "session_id": "saved-session"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        load_history.assert_called_once_with("saved-session")
+        save_exchange.assert_called_once()
+        self.assertEqual(save_exchange.call_args.args[:3], (
+            "saved-session",
+            "Research question",
+            "Persisted answer.",
+        ))
 
     def test_chat_endpoint_reuses_session_memory(self):
         memory = ShortTermMemory()
@@ -454,12 +491,15 @@ class BackendChatTests(unittest.TestCase):
     def test_application_lifespan_initializes_and_shuts_down_langfuse(self):
         with patch("backend.main.initialize_langfuse") as initialize, patch(
             "backend.main.shutdown_langfuse"
-        ) as shutdown:
+        ) as shutdown, patch(
+            "backend.main.initialize_database"
+        ) as initialize_database:
             with TestClient(app) as client:
                 response = client.get("/api/chat/health")
 
         self.assertEqual(response.status_code, 200)
         initialize.assert_called_once_with()
+        initialize_database.assert_called_once_with()
         shutdown.assert_called_once_with()
 
 

@@ -157,6 +157,11 @@ class RAGAPITests(unittest.TestCase):
             embedding_model=FakeEmbeddingModel(),
         )
         self.client = TestClient(app)
+        self.database_patch = patch(
+            "backend.api.rag.database_is_configured", return_value=False
+        )
+        self.database_patch.start()
+        self.addCleanup(self.database_patch.stop)
 
     def tearDown(self):
         self.temporary_directory.cleanup()

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.chat import router as chat_router
 from backend.api.rag import router as rag_router
+from backend.core.database import initialize_database
 from backend.core.observability import initialize_langfuse, shutdown_langfuse
 
 
@@ -12,6 +13,7 @@ from backend.core.observability import initialize_langfuse, shutdown_langfuse
 async def lifespan(app: FastAPI):
     initialize_langfuse()
     try:
+        initialize_database()
         yield
     finally:
         shutdown_langfuse()

@@ -9,8 +9,10 @@ from fastapi.responses import StreamingResponse
 from nemoguardrails.exceptions import LLMCallException
 from openai import OpenAIError
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from backend.core.config import get_settings
+from backend.core.database import database_is_configured
 from backend.core.memory import ShortTermMemory
 from backend.core.observability import RequestTrace, track_run_metrics
 from backend.guardrails.research_scope import is_research_question
@@ -21,6 +23,16 @@ from backend.models.chat_model import (
     stream_chat_with_model,
 )
 from backend.services.search import SearchError, SearchSafetyError
+from backend.services.chat_history import (
+    ChatHistoryUnavailableError,
+    create_chat_session,
+    delete_chat_session,
+    get_chat_session,
+    get_recent_chat_messages,
+    list_chat_sessions,
+    save_chat_exchange,
+    set_chat_session_saved,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +42,11 @@ _chat_memory = ShortTermMemory()
 
 class ChatRequest(BaseModel):
     message: str
-    session_id: str | None = None
+    session_id: str | None = Field(default=None, max_length=128)
+
+
+class SaveChatSessionRequest(BaseModel):
+    is_saved: bool
 
 
 class ChatStreamChunk(BaseModel):
@@ -104,7 +120,48 @@ def chat_health() -> dict[str, str | bool]:
             settings.tavily_api_key
             and settings.tavily_api_key.get_secret_value().strip()
         ),
+        "databaseConfigured": database_is_configured(),
     }
+
+
+@router.get("/sessions")
+def get_chat_sessions(saved_only: bool = False) -> list[dict[str, object]]:
+    try:
+        return list_chat_sessions(saved_only=saved_only)
+    except ChatHistoryUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/sessions", status_code=201)
+def post_chat_session() -> dict[str, object]:
+    try:
+        return create_chat_session()
+    except ChatHistoryUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/sessions/{session_id}")
+def get_chat_session_details(session_id: str) -> dict[str, object]:
+    try:
+        chat_session = get_chat_session(session_id)
+    except ChatHistoryUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if chat_session is None:
+        raise HTTPException(status_code=404, detail="Chat session was not found.")
+    return chat_session
+
+
+@router.patch("/sessions/{session_id}")
+def update_chat_session(
+    session_id: str, request: SaveChatSessionRequest
+) -> dict[str, object]:
+    try:
+        chat_session = set_chat_session_saved(session_id, request.is_saved)
+    except ChatHistoryUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if chat_session is None:
+        raise HTTPException(status_code=404, detail="Chat session was not found.")
+    return chat_session
 
 
 @router.delete("/sessions/{session_id}")
@@ -112,6 +169,13 @@ def clear_session(session_id: str) -> dict[str, str | bool]:
     cleaned_id = session_id.strip()
     if not cleaned_id:
         raise HTTPException(status_code=400, detail="session_id cannot be empty.")
+    if database_is_configured():
+        try:
+            deleted = delete_chat_session(cleaned_id)
+        except ChatHistoryUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Chat session was not found.")
     _chat_memory.clear(cleaned_id)
     return {"success": True, "session_id": cleaned_id}
 
@@ -152,6 +216,15 @@ async def send_chat_message(request: ChatRequest) -> StreamingResponse:
             detail="Configure OPENROUTER_API_KEY and OPENROUTER_MODEL to use chat.",
         )
 
+    history = _chat_memory.get_messages(session_id)
+    if database_is_configured():
+        try:
+            history = await run_in_threadpool(
+                get_recent_chat_messages, session_id
+            )
+        except ChatHistoryUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     try:
         with trace.observation(
             "request.validation",
@@ -191,6 +264,9 @@ async def send_chat_message(request: ChatRequest) -> StreamingResponse:
 
     async def stream_response() -> AsyncIterator[str]:
         response_parts: list[str] = []
+        response_sources: list[SourceItem] = []
+        confidence_score: int | None = None
+        confidence_note: str | None = None
         stream_error: BaseException | None = None
         trace_status = "failed"
         try:
@@ -214,7 +290,7 @@ async def send_chat_message(request: ChatRequest) -> StreamingResponse:
                         async for event in stream_chat_with_model(
                             message,
                             model=chat_model,
-                            history=_chat_memory.get_messages(session_id),
+                            history=history,
                             **stream_options,
                         ):
                             if isinstance(event, ChatActivity):
@@ -222,24 +298,27 @@ async def send_chat_message(request: ChatRequest) -> StreamingResponse:
                                     ChatStreamActivity(activity=event.activity)
                                 )
                             elif isinstance(event, ChatSources):
+                                response_sources = [
+                                    SourceItem(
+                                        title=source.get("title", ""),
+                                        url=source.get("url", ""),
+                                        snippet=source.get("snippet", ""),
+                                        quality_score=source.get(
+                                            "quality_score", 0
+                                        ),
+                                        matched_queries=source.get(
+                                            "matched_queries", []
+                                        ),
+                                    )
+                                    for source in event.sources
+                                ]
+                                confidence_score = event.confidence_score
+                                confidence_note = event.confidence_note
                                 yield _encode_event(
                                     ChatStreamSources(
                                         confidence_score=event.confidence_score,
                                         confidence_note=event.confidence_note,
-                                        sources=[
-                                            SourceItem(
-                                                title=s.get("title", ""),
-                                                url=s.get("url", ""),
-                                                snippet=s.get("snippet", ""),
-                                                quality_score=s.get(
-                                                    "quality_score", 0
-                                                ),
-                                                matched_queries=s.get(
-                                                    "matched_queries", []
-                                                ),
-                                            )
-                                            for s in event.sources
-                                        ]
+                                        sources=response_sources,
                                     )
                                 )
                             else:
@@ -315,6 +394,26 @@ async def send_chat_message(request: ChatRequest) -> StreamingResponse:
                 return
 
             trace_status = "success"
+            if database_is_configured():
+                try:
+                    await run_in_threadpool(
+                        save_chat_exchange,
+                        session_id,
+                        message,
+                        "".join(response_parts),
+                        model=model_name,
+                        sources=(
+                            [source.model_dump() for source in response_sources]
+                            or None
+                        ),
+                        confidence_score=confidence_score,
+                        confidence_note=confidence_note,
+                    )
+                except ChatHistoryUnavailableError as exc:
+                    stream_error = exc
+                    trace_status = "failed"
+                    yield _encode_event(ChatStreamError(detail=str(exc)))
+                    return
             _chat_memory.add_exchange(session_id, message, "".join(response_parts))
             yield _encode_event(
                 ChatStreamComplete(session_id=session_id, model=model_name)

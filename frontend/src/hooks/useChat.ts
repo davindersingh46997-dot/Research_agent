@@ -6,7 +6,13 @@ import {
   queryRAGDocuments,
   uploadRAGDocuments,
 } from '../services/ragApi';
-import type { ChatActivity, ChatMessage, RAGDocument } from '../types/chat';
+import { getChatSession } from '../services/chatHistoryApi';
+import type {
+  ChatActivity,
+  ChatMessage,
+  RAGDocument,
+  StoredChatMessage,
+} from '../types/chat';
 
 function createId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -23,6 +29,7 @@ export function useChat() {
   const [documentsUploading, setDocumentsUploading] = useState(false);
   const [documentsError, setDocumentsError] = useState<string | null>(null);
   const requestController = useRef<AbortController | null>(null);
+  const sessionLoadVersion = useRef(0);
 
   useEffect(() => () => requestController.current?.abort(), []);
 
@@ -179,14 +186,34 @@ export function useChat() {
     }
   }, [documents.length, documentsLoaded, sessionId]);
 
-  const clearChat = useCallback(() => {
+  const clearChat = useCallback((nextSessionId?: string) => {
+    sessionLoadVersion.current += 1;
     requestController.current?.abort();
     requestController.current = null;
     setMessages([]);
     setError(null);
     setLoading(false);
     setActivity(null);
-    setSessionId(createId());
+    setSessionId(nextSessionId || createId());
+  }, []);
+
+  const loadChat = useCallback(async (nextSessionId: string) => {
+    const loadVersion = ++sessionLoadVersion.current;
+    requestController.current?.abort();
+    requestController.current = null;
+    setLoading(false);
+    setActivity(null);
+    setError(null);
+    try {
+      const session = await getChatSession(nextSessionId);
+      if (loadVersion !== sessionLoadVersion.current) return;
+      setSessionId(session.session_id);
+      setMessages(session.messages.map(toChatMessage));
+    } catch (err: unknown) {
+      if (loadVersion === sessionLoadVersion.current) {
+        setError(err instanceof Error ? err.message : 'Unable to load this chat.');
+      }
+    }
   }, []);
 
   const stopGeneration = useCallback(() => {
@@ -248,11 +275,32 @@ export function useChat() {
     documentsUploading,
     documentsError,
     sendMessage,
+    loadChat,
     uploadDocuments,
     removeDocument,
     stopGeneration,
     clearChat,
     clearError,
     clearDocumentsError,
+  };
+}
+
+function toChatMessage(message: StoredChatMessage): ChatMessage {
+  return {
+    id: String(message.id),
+    role: message.role,
+    content: message.content,
+    timestamp: new Date(message.created_at),
+    ...(message.model ? { model: message.model } : {}),
+    ...(message.sources ? { sources: message.sources } : {}),
+    ...(message.document_sources
+      ? { document_sources: message.document_sources }
+      : {}),
+    ...(message.confidence_score != null
+      ? { confidence_score: message.confidence_score }
+      : {}),
+    ...(message.confidence_note
+      ? { confidence_note: message.confidence_note }
+      : {}),
   };
 }

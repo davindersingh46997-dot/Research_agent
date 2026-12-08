@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from backend.core.config import get_settings
+from backend.core.database import database_is_configured
 from backend.core.observability import RequestTrace, update_observation
 from backend.models.chat_model import create_chat_model
 from backend.services.rag import (
@@ -25,6 +26,10 @@ from backend.services.rag import (
     IngestedDocument,
     RAGService,
     RetrievedPassage,
+)
+from backend.services.chat_history import (
+    ChatHistoryUnavailableError,
+    save_chat_exchange,
 )
 
 logger = logging.getLogger(__name__)
@@ -251,6 +256,21 @@ async def query_documents(request: RAGQueryRequest) -> RAGQueryResponse:
                 answer=answer,
                 sources=[_source_record(passage) for passage in passages],
             )
+
+        if database_is_configured():
+            try:
+                await run_in_threadpool(
+                    save_chat_exchange,
+                    session_id,
+                    request.query,
+                    response.answer,
+                    model="Document RAG",
+                    document_sources=[
+                        source.model_dump() for source in response.sources
+                    ],
+                )
+            except ChatHistoryUnavailableError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
 
         trace_output = response.model_dump()
         trace_status = "success"

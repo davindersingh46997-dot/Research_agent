@@ -41,6 +41,30 @@ export interface ChatMessage {
   confidence_note?: string;
 }
 
+export interface ChatSessionSummary {
+  session_id: string;
+  title: string;
+  is_saved: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StoredChatMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  model?: string | null;
+  sources?: SourceItem[] | null;
+  document_sources?: RAGSource[] | null;
+  confidence_score?: number | null;
+  confidence_note?: string | null;
+  created_at: string;
+}
+
+export interface ChatSessionDetails extends ChatSessionSummary {
+  messages: StoredChatMessage[];
+}
+
 export interface ChatRequest {
   message: string;
   session_id?: string;
@@ -74,4 +98,5 @@ export interface HealthStatus {
   model: string;
   tokenConfigured: boolean;
   searchConfigured?: boolean;
+  databaseConfigured?: boolean;
 }

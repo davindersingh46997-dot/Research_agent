@@ -209,6 +209,7 @@ export async function checkChatHealth(): Promise<{
   model: string;
   tokenConfigured: boolean;
   searchConfigured?: boolean;
+  databaseConfigured?: boolean;
 }> {
   const response = await fetch(`${API_BASE}/health`);
   if (!response.ok) {

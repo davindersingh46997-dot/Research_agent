@@ -11,16 +11,19 @@ Research_agent/
 ├── .env                       # API keys and model configuration
 ├── backend/                   # FastAPI backend
 │   ├── api/
-│   │   ├── chat.py            # Chat and health API routes
+│   │   ├── chat.py            # Chat, history CRUD, and health API routes
 │   │   └── rag.py             # Document ingestion and retrieval API routes
 │   ├── guardrails/            # NeMo Guardrails input-scope policy
 │   ├── core/
 │   │   ├── config.py          # Pydantic settings loaded from the root .env
+│   │   ├── database.py        # PostgreSQL configuration and SQLAlchemy sessions
 │   │   └── memory.py          # Per-session short-term chat memory
 │   ├── models/
 │   │   ├── __init__.py
+│   │   ├── chat_history.py    # PostgreSQL chat sessions and messages
 │   │   └── chat_model.py      # OpenRouter model integration
 │   ├── services/
+│   │   ├── chat_history.py    # Chat-session and transcript CRUD
 │   │   └── rag.py             # Document extraction and hybrid retrieval
 │   ├── tests/
 │   │   └── test_chat.py       # Backend unit tests
@@ -31,9 +34,11 @@ Research_agent/
 │   │   ├── components/
 │   │   │   └── ChatWindow.tsx # Chat interface, input area, and message thread
 │   │   ├── hooks/
-│   │   │   └── useChat.ts     # Chat state management hook
+│   │   │   ├── useChat.ts     # Chat state management hook
+│   │   │   └── useChatHistory.ts # Saved-session state management
 │   │   ├── services/
-│   │   │   └── chatApi.ts     # API client communicating with backend
+│   │   │   ├── chatApi.ts     # API client communicating with backend
+│   │   │   └── chatHistoryApi.ts # Chat-history CRUD API client
 │   │   └── types/
 │   │       └── chat.ts        # Chat TypeScript interfaces
 │   └── vite.config.ts         # Vite proxy forwarding /api to backend:8000
@@ -58,9 +63,12 @@ LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
 LANGFUSE_SECRET_KEY=your_langfuse_secret_key
 LANGFUSE_BASE_URL=https://cloud.langfuse.com
 LANGFUSE_CAPTURE_CONTENT=true
+DATABASE_URL=postgresql+psycopg2://postgres:your_password@localhost:5432/research_agent
 ```
 
 For EU, US, Japan, or self-hosted Langfuse, set `LANGFUSE_BASE_URL` to the URL for your project. Tracing is disabled unless both Langfuse keys are configured. `LANGFUSE_CAPTURE_CONTENT` defaults to `true` so user messages and model responses are available in traces; this also records other observation inputs and outputs, including search content. Set it to `false` to redact observation inputs, outputs, and error messages while retaining metadata, timings, counts, token usage, failure types, and statuses. Never put credentials into prompts or metadata.
+
+Create a local PostgreSQL database named `research_agent` (or update the database name in `DATABASE_URL`). The API creates its chat-session and message tables at startup when `DATABASE_URL` is set. Chat history is disabled when it is unset; configure it to create new chat records, revisit previous chats, save chats, and delete them. The SQLAlchemy ORM handles the database operations; no separate raw SQL files are needed.
 
 ### 2. Install Backend Dependencies and Start the API
 
@@ -74,6 +82,7 @@ The backend API will be running at `http://127.0.0.1:8000`.
 
 - Chat endpoint: `POST /api/chat`
 - Health check: `GET /api/chat/health`
+- Chat history: `GET/POST /api/chat/sessions`, `GET/PATCH/DELETE /api/chat/sessions/{session_id}`
 - RAG endpoints: `POST /api/rag/documents`, `GET /api/rag/documents`, `DELETE /api/rag/documents/{id}`, and `POST /api/rag/query`
 
 ### Local document RAG
@@ -118,4 +127,4 @@ Run backend unit tests:
 .\venv\Scripts\python.exe -m unittest discover -s backend/tests -v
 ```
 
-The backend keeps the last five user/assistant messages per chat session in process memory and includes them in subsequent model requests. This short-term memory is cleared when the backend restarts. The unit tests mock model and search calls. Configure `TAVILY_API_KEY` to enable web search. To make a live OpenRouter smoke request, set `RUN_OPENROUTER_INTEGRATION_TESTS=1` before running the test suite.
+The backend keeps the last five user/assistant messages in process memory for active chats and saves completed exchanges and RAG answers in PostgreSQL when configured. Saved chat records and their transcripts survive backend restarts. The unit tests mock model and search calls. Configure `TAVILY_API_KEY` to enable web search. To make a live OpenRouter smoke request, set `RUN_OPENROUTER_INTEGRATION_TESTS=1` before running the test suite.

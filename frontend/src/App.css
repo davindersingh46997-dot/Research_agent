@@ -239,6 +239,12 @@ button {
   box-shadow: 0 4px 14px rgba(13, 148, 136, 0.15);
 }
 
+.new-research-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+  transform: none;
+}
+
 .shortcut-badge {
   margin-left: auto;
   padding: 3px 7px;
@@ -254,6 +260,103 @@ button {
   height: 1px;
   margin: 22px 0 18px;
   background: var(--line);
+}
+
+.chat-history-section {
+  display: flex;
+  min-height: 0;
+  max-height: 42%;
+  flex-direction: column;
+}
+
+.chat-history-list {
+  display: grid;
+  gap: 3px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.chat-history-item {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.chat-history-item:hover,
+.chat-history-active {
+  border-color: var(--teal-100);
+  background: var(--teal-50);
+}
+
+.chat-history-open {
+  display: flex;
+  min-width: 0;
+  height: 34px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 0 7px;
+  overflow: hidden;
+  color: var(--ink-secondary);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font-size: 11.5px;
+}
+
+.chat-history-open svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.chat-history-open span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-history-action {
+  display: grid;
+  width: 25px;
+  height: 28px;
+  flex: 0 0 25px;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.chat-history-action:hover,
+.chat-history-saved {
+  color: var(--teal-700);
+  background: var(--teal-100);
+}
+
+.chat-history-delete:hover {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.chat-history-status,
+.chat-history-error {
+  padding: 2px 6px 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.chat-history-error {
+  color: #b91c1c;
+}
+
+.chat-history-spinner {
+  margin-right: 5px;
+  vertical-align: -2px;
+  animation: spin 1s linear infinite;
 }
 
 .sidebar-section-header {
@@ -1419,6 +1522,7 @@ button {
 
   .brand-info,
   .sidebar-section-header,
+  .chat-history-section,
   .workspace-title,
   .live-beacon,
   .memory-notice,
