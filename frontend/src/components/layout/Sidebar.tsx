@@ -1,11 +1,9 @@
 import {
   Bookmark,
   Bot,
-  KeyRound,
   Loader2,
   MessageSquare,
   Plus,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import type { ChatSessionSummary } from '../../types/chat';
@@ -44,21 +42,19 @@ export function Sidebar({
           <span className="brand-name">
             Research<strong>Agent</strong>
           </span>
-          <span className="brand-tag">OpenRouter · LangGraph</span>
         </div>
       </a>
 
-      {/* New Research Button */}
       <button
         className="new-research-button"
         type="button"
         onClick={onNewChat}
         disabled={historyLoading}
-        title={historyLoading ? 'Loading chat history...' : 'Start a new research session'}
+        title={historyLoading ? 'Loading chat history...' : 'Start a new chat'}
+        aria-label="Start a new chat"
       >
         <Plus size={16} strokeWidth={2.5} />
-        <span>New Research</span>
-        <kbd className="shortcut-badge">⌘ N</kbd>
+        <span>New chat</span>
       </button>
 
       <div className="sidebar-rule" />
@@ -84,7 +80,7 @@ export function Sidebar({
           </p>
         )}
         {databaseConfigured && !historyLoading && sessions.length === 0 && (
-          <p className="chat-history-status">Your saved chats will appear here.</p>
+          <p className="chat-history-status">No chats yet.</p>
         )}
         <div className="chat-history-list">
           {sessions.map((session) => (
@@ -133,45 +129,6 @@ export function Sidebar({
           ))}
         </div>
       </section>
-
-      {/* Workspace Navigation */}
-      <div className="sidebar-section-header">
-        <span className="sidebar-label">ACTIVE WORKSPACE</span>
-      </div>
-
-      <div className="workspace-item workspace-current">
-        <MessageSquare size={16} className="workspace-icon" />
-        <span className="workspace-title">Research Workspace</span>
-        <span className="live-beacon">
-          <span className="live-beacon-ring" />
-          <span className="live-beacon-core" />
-        </span>
-      </div>
-
-      <div className="sidebar-spacer" />
-
-      {/* Security & Routing Notice */}
-      <div className="memory-notice">
-        <div className="memory-icon">
-          <ShieldCheck size={16} />
-        </div>
-        <div>
-          <div className="memory-title">
-            <strong>NeMo Guardrails Active</strong>
-          </div>
-          <p>
-            Prompts and web content are dynamically verified against prompt injection and jailbreaks.
-          </p>
-        </div>
-      </div>
-
-      {/* Footer Info */}
-      <div className="sidebar-footer">
-        <div className="footer-status-pill">
-          <KeyRound size={12} className="footer-key-icon" />
-          <span>API Key Configured in .env</span>
-        </div>
-      </div>
     </aside>
   );
 }

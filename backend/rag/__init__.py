@@ -1,0 +1,1 @@
+"""Lightweight multimodal RAG package."""

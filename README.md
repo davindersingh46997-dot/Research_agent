@@ -24,7 +24,7 @@ Research_agent/
 │   │   └── chat_model.py      # OpenRouter model integration
 │   ├── services/
 │   │   ├── chat_history.py    # Chat-session and transcript CRUD
-│   │   └── rag.py             # Document extraction and hybrid retrieval
+│   │   └── rag.py             # Compatibility adapter for the multimodal RAG pipeline
 │   ├── tests/
 │   │   └── test_chat.py       # Backend unit tests
 │   ├── main.py                # FastAPI server exposing /api/chat & /api/chat/health
@@ -36,7 +36,13 @@ Research_agent/
 │   │   ├── hooks/
 │   │   │   ├── useChat.ts     # Chat state management hook
 │   │   │   └── useChatHistory.ts # Saved-session state management
-│   │   ├── services/
+│   │   ├── rag/                   # PDF, PPTX, image, IR, embeddings, Qdrant, and retrieval
+│   │   ├── ingestion/
+│   │   ├── embeddings/
+│   │   ├── vector_store/
+│   │   ├── retrieval/
+│   │   └── storage/
+│   ├── services/
 │   │   │   ├── chatApi.ts     # API client communicating with backend
 │   │   │   └── chatHistoryApi.ts # Chat-history CRUD API client
 │   │   └── types/
@@ -83,15 +89,19 @@ The backend API will be running at `http://127.0.0.1:8000`.
 - Chat endpoint: `POST /api/chat`
 - Health check: `GET /api/chat/health`
 - Chat history: `GET/POST /api/chat/sessions`, `GET/PATCH/DELETE /api/chat/sessions/{session_id}`
-- RAG endpoints: `POST /api/rag/documents`, `GET /api/rag/documents`, `DELETE /api/rag/documents/{id}`, and `POST /api/rag/query`
+- RAG endpoints: `POST /api/rag/documents`, `GET /api/rag/documents`, `DELETE /api/rag/documents/{id}`, `POST /api/rag/query`, `POST /api/rag/images/query`, and `POST /api/rag/tables/query`
 
 ### Local document RAG
 
-Upload one or more PDF, DOCX, Markdown, or UTF-8 text files to `POST /api/rag/documents` as multipart form-data using the `files` field. The API extracts text, splits it into overlapping passages, and saves a local SQLite index under `.cache/rag/`. Uploads are limited to 10 files, 15 MB per file, and 30 MB total. Password-protected PDFs, unreadable files, and unsupported formats are rejected.
+Upload one or more PDF, PPTX, PNG, JPG, or JPEG files to `POST /api/rag/documents` as multipart form-data using the `files` field. The backend stores originals and extracted assets under `.cache/rag/`, normalizes extractor output into a versioned IR, creates content-aware chunks, and indexes vectors in an embedded local Qdrant collection. Uploads are limited to 10 files, 15 MB per file, and 30 MB total. Password-protected PDFs, unreadable files, and unsupported formats are rejected.
 
-Retrieval combines local `BAAI/bge-small-en-v1.5` embeddings with SQLite FTS5 keyword search, merged by reciprocal-rank fusion. The embedding model is downloaded on first use into `.cache/rag/embedding_models` and runs locally thereafter. Query the index with `POST /api/rag/query`, for example `{"query":"What are the report's main findings?","top_k":5}`. The response includes a generated answer and cited source passages with filenames, PDF page numbers when available, and relative retrieval scores. Retrieved passages are sent to the configured OpenRouter model to generate the answer; original files and the index remain local. Documents can be listed and removed through the corresponding document endpoints.
+Text chunks use local `BAAI/bge-small-en-v1.5` embeddings (384 dimensions), while actual images use CLIP ViT-B/32 embeddings (512 dimensions). The two vector spaces are searched independently. The embedding models are downloaded on first use into `.cache/rag/embedding_models` and run locally thereafter. Query text with `POST /api/rag/query`, for example `{"query":"What are the report's main findings?","top_k":5}`. Query images with `POST /api/rag/images/query`, for example `{"query":"system architecture diagram","top_k":5}`. Text responses include generated answers and cited passages; image responses include source documents and asset paths.
 
-The chat composer also lets users upload multiple PDF, DOCX, Markdown, and text files at once. Once indexed, chat questions search across all indexed files and display cited excerpts; removing the indexed files returns the chat to its normal web-research flow.
+PDF extraction uses PyMuPDF for native text and assets, pdfplumber for tables, and selective Tesseract OCR for low-text pages. PPTX extraction uses python-pptx for slide text, tables, images, and available chart data. Standalone images use Pillow and optional Tesseract OCR; OCR text is indexed separately from the image embedding. Extraction limitations are retained as warnings rather than silently discarded.
+
+Metadata is stored in PostgreSQL when `DATABASE_URL` is configured and in filesystem JSON when it is not. Qdrant stores vectors and payloads only. Set `RAG_STORAGE_ROOT`, `RAG_TEXT_BATCH_SIZE`, `RAG_IMAGE_BATCH_SIZE`, `RAG_TEXT_TARGET_WORDS`, `RAG_TEXT_OVERLAP_WORDS`, and `RAG_TESSERACT_CMD` to override local defaults. Tesseract must be installed on the host or configured through `RAG_TESSERACT_CMD`.
+
+Search extracted tables with `POST /api/rag/tables/query`, for example `{"identity":"Revenue","attribute":"Year","value":"2024"}`. At least one of `identity`, `attribute`, or `value` is required; provided filters use case-insensitive exact matching and return complete matching rows with their source locations.
 
 ### Langfuse Traces
 

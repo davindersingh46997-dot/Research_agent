@@ -1,7 +1,6 @@
 from functools import lru_cache
 from importlib import import_module
 from typing import Iterator
-
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session
 
@@ -49,5 +48,6 @@ def initialize_database() -> None:
         return
 
     import_module("backend.models.chat_history")
+    import_module("backend.models.rag")
 
     Base.metadata.create_all(bind=engine)

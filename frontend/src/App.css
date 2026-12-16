@@ -206,13 +206,6 @@ button {
   color: var(--teal-600);
 }
 
-.brand-tag {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-  letter-spacing: -0.01em;
-}
-
 .new-research-button {
   display: flex;
   height: 44px;
@@ -245,17 +238,6 @@ button {
   transform: none;
 }
 
-.shortcut-badge {
-  margin-left: auto;
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
 .sidebar-rule {
   height: 1px;
   margin: 22px 0 18px;
@@ -264,13 +246,17 @@ button {
 
 .chat-history-section {
   display: flex;
+  flex: 1;
   min-height: 0;
-  max-height: 42%;
+  overflow: hidden;
   flex-direction: column;
 }
 
 .chat-history-list {
   display: grid;
+  align-content: start;
+  min-height: 0;
+  flex: 1;
   gap: 3px;
   overflow-y: auto;
   padding-right: 2px;
@@ -1538,8 +1524,7 @@ button {
     border-radius: 10px;
   }
 
-  .new-research-button span,
-  .new-research-button kbd {
+  .new-research-button span {
     display: none;
   }
 

@@ -42,6 +42,38 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = Field(
         default=None, validation_alias="DATABASE_URL"
     )
+    rag_storage_root: str = Field(
+        default=".cache/rag",
+        validation_alias="RAG_STORAGE_ROOT",
+    )
+    rag_text_batch_size: int = Field(
+        default=16,
+        ge=1,
+        le=128,
+        validation_alias="RAG_TEXT_BATCH_SIZE",
+    )
+    rag_image_batch_size: int = Field(
+        default=4,
+        ge=1,
+        le=32,
+        validation_alias="RAG_IMAGE_BATCH_SIZE",
+    )
+    rag_text_target_words: int = Field(
+        default=400,
+        ge=100,
+        le=1000,
+        validation_alias="RAG_TEXT_TARGET_WORDS",
+    )
+    rag_text_overlap_words: int = Field(
+        default=60,
+        ge=0,
+        le=200,
+        validation_alias="RAG_TEXT_OVERLAP_WORDS",
+    )
+    rag_tesseract_cmd: str | None = Field(
+        default=None,
+        validation_alias="RAG_TESSERACT_CMD",
+    )
 
     @field_validator("database_url", mode="before")
     @classmethod
